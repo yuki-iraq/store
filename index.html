@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>متجر إلكتروني 10/10 - Advanced</title>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+
+<style>
+:root {
+  --bg-color: #f5f5f5;
+  --card-color: #fff;
+  --text-color: #000;
+  --btn-bg: #000;
+  --btn-color: #fff;
+}
+
+body.dark {
+  --bg-color: #1e1e1e;
+  --card-color: #2a2a2a;
+  --text-color: #fff;
+  --btn-bg: #444;
+  --btn-color: #fff;
+}
+
+body {
+  margin:0;
+  font-family: Arial, sans-serif;
+  background: var(--bg-color);
+  color: var(--text-color);
+  transition: background 0.3s, color 0.3s;
+}
+
+.card {
+  background: var(--card-color);
+  margin:20px auto;
+  padding:20px;
+  border-radius:20px;
+  box-shadow:0 10px 25px rgba(0,0,0,0.1);
+  max-width:450px;
+  transition: transform 0.3s, box-shadow 0.3s, background 0.3s;
+}
+.card:hover {
+  transform: translateY(-10px) rotateX(2deg) rotateY(2deg);
+  box-shadow:0 15px 35px rgba(0,0,0,0.2);
+}
+
+button {
+  padding:10px 20px;
+  border:none;
+  border-radius:10px;
+  background: var(--btn-bg);
+  color: var(--btn-color);
+  cursor:pointer;
+  margin-top:5px;
+  transition: background 0.3s;
+}
+button:hover { background:#333; }
+
+img { width:100%; border-radius:15px; margin-top:10px; object-fit: cover; }
+input, select { width:100%; padding:10px; margin:10px 0; border-radius:10px; border:1px solid #ccc; box-sizing:border-box; }
+h2,h3,h4 { margin:5px 0; }
+#products, #messages { display:flex; flex-direction:column; gap:15px; }
+.message-card { background:#f9f9f9; padding:10px; border-radius:10px; box-shadow:0 3px 10px rgba(0,0,0,0.05); transition: background 0.3s; }
+body.dark .message-card { background:#333; }
+
+#controls { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+#toggleTheme { margin:0; }
+@media(max-width:500px){ .card { max-width:90%; padding:15px; } }
+</style>
+</head>
+
+<body>
+
+<!-- تسجيل الدخول -->
+<div class="card" id="login">
+  <h2>تسجيل الدخول</h2>
+  <button onclick="login()">تسجيل بواسطة Google</button>
+</div>
+
+<!-- محتوى الموقع -->
+<div class="card" id="content" style="display:none;">
+  <h3 id="userName"></h3>
+  <div id="controls">
+    <input id="search" placeholder="بحث عن المنتجات..." oninput="loadProducts()">
+    <select id="filterSort" onchange="loadProducts()">
+      <option value="latest">الأحدث</option>
+      <option value="price_asc">الأرخص</option>
+      <option value="price_desc">الأغلى</option>
+      <option value="most_viewed">الأكثر مشاهدة</option>
+    </select>
+    <button id="toggleTheme" onclick="toggleTheme()">تغيير الوضع</button>
+  </div>
+
+  <!-- إضافة منتج -->
+  <h4>أضف منتج جديد</h4>
+  <input id="prodName" placeholder="اسم المنتج">
+  <input id="prodPrice" placeholder="السعر">
+  <input type="file" id="prodImage">
+  <button onclick="addProduct()">إضافة المنتج</button>
+
+  <!-- عرض المنتجات -->
+  <h4>المنتجات</h4>
+  <div id="products"></div>
+
+  <!-- إرسال رسالة -->
+  <h4>أرسل رسالة</h4>
+  <input id="msg" placeholder="اكتب رسالة">
+  <input type="file" id="msgImage">
+  <button onclick="sendMsg()">إرسال</button>
+
+  <h4>الرسائل</h4>
+  <div id="messages"></div>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCEpD_JHbeqlL3pU5IEfo6Y32eoiD1L6BU",
+  authDomain: "speed-2e379.firebaseapp.com",
+  projectId: "speed-2e379",
+  storageBucket: "speed-2e379.appspot.com",
+  messagingSenderId: "115425535422",
+  appId: "1:115425535422:web:be9b9ea90e30cfd28985ef",
+  measurementId: "G-SMEFL744TQ"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const storage = firebase.storage();
+
+// تسجيل دخول Google
+function login(){
+  const provider = new firebase.auth.GoogleAuthProvider();
+  auth.signInWithPopup(provider);
+}
+
+// Dark / Light Mode
+function toggleTheme(){ document.body.classList.toggle('dark'); }
+
+// حالة تسجيل الدخول
+auth.onAuthStateChanged(user=>{
+  if(user){
+    document.getElementById("login").style.display="none";
+    document.getElementById("content").style.display="block";
+    document.getElementById("userName").innerText = "مرحبا " + user.displayName;
+    loadProducts();
+    loadMessages();
+  }
+});
+
+// إضافة منتج
+function addProduct(){
+  const name = document.getElementById("prodName").value;
+  const price = document.getElementById("prodPrice").value;
+  const file = document.getElementById("prodImage").files[0];
+  if(!name || !price || !file) return alert("اكمل جميع الحقول");
+
+  const storageRef = storage.ref("products/"+file.name);
+  storageRef.put(file).then(snap=>{
+    snap.ref.getDownloadURL().then(url=>{
+      db.collection("products").add({
+        name, price, image:url, userId:auth.currentUser.uid, time:Date.now(), views:0
+      });
+      document.getElementById("prodName").value="";
+      document.getElementById("prodPrice").value="";
+      document.getElementById("prodImage").value="";
+    });
+  });
+}
+
+// تحميل المنتجات + عداد + فلترة + بحث + ترتيب + Realtime
+function loadProducts(){
+  const search = document.getElementById("search").value.toLowerCase();
+  const sort = document.getElementById("filterSort").value;
+
+  db.collection("products").onSnapshot(snapshot=>{
+    const container = document.getElementById("products");
+    container.innerHTML="";
+    let products = [];
+    snapshot.forEach(doc=>{
+      const data = doc.data();
+      data.id = doc.id;
+      products.push(data);
+    });
+
+    // فلترة البحث
+    if(search) products = products.filter(p=>p.name.toLowerCase().includes(search));
+
+    // ترتيب
+    if(sort=="price_asc") products.sort((a,b)=>a.price-b.price);
+    else if(sort=="price_desc") products.sort((a,b)=>b.price-a.price);
+    else if(sort=="most_viewed") products.sort((a,b)=>b.views-b.views);
+    else products.sort((a,b)=>b.time-b.time);
+
+    products.forEach(p=>{
+      const card = document.createElement("div");
+      card.className="card";
+      card.innerHTML = `
+        <h4>${p.name} - <small>المشاهدات: ${p.views}</small></h4>
+        <img src="${p.image}" alt="${p.name}">
+        <p>السعر: ${p.price}</p>
+      `;
+      card.onclick = ()=>incrementView(p.id);
+      container.appendChild(card);
+    });
+  });
+}
+
+// زيادة العداد عند فتح المنتج
+function incrementView(id){
+  const ref = db.collection("products").doc(id);
+  db.runTransaction(transaction=>{
+    return transaction.get(ref).then(doc=>{
+      if(!doc.exists) return;
+      const newViews = (doc.data().views || 0)+1;
+      transaction.update(ref,{views:newViews});
+    });
+  });
+}
+
+// إرسال رسالة + صورة
+function sendMsg(){
+  const text = document.getElementById("msg").value;
+  const file = document.getElementById("msgImage").files[0];
+  if(!text && !file) return alert("اكتب رسالة أو أضف صورة");
+
+  if(file){
+    const storageRef = storage.ref("messages/"+file.name);
+    storageRef.put(file).then(snap=>{
+      snap.ref.getDownloadURL().then(url=>{
+        db.collection("messages").add({
+          text, image:url, userId:auth.currentUser.uid, time:Date.now()
+        });
+        document.getElementById("msg").value="";
+        document.getElementById("msgImage").value="";
+      });
+    });
+  } else {
+    db.collection("messages").add({
+      text, userId:auth.currentUser.uid, time:Date.now()
+    });
+    document.getElementById("msg").value="";
+  }
+}
+
+// تحميل الرسائل Realtime
+function loadMessages(){
+  db.collection("messages").orderBy("time","desc").onSnapshot(snapshot=>{
+    const container = document.getElementById("messages");
+    container.innerHTML="";
+    snapshot.forEach(doc=>{
+      const data = doc.data();
+      const card = document.createElement("div");
+      card.className="message-card";
+      card.innerHTML = `
+        <p>${data.text || ""}</p>
+        ${data.image ? `<img src="${data.image}" style="border-radius:10px;margin-top:5px;">` : ""}
+      `;
+      container.appendChild(card);
+    });
+  });
+}
+</script>
+
+</body>
+</html>
